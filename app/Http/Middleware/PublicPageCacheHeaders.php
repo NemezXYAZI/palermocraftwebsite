@@ -39,7 +39,8 @@ class PublicPageCacheHeaders
 
     public function terminate(Request $request, Response $response): void
     {
-        if (app()->runningUnitTests() || app()->runningInConsole()) {
+        // .htaccess читає лише Apache; локальний `php artisan serve` (cli-server) його не чіпає
+        if (app()->runningUnitTests() || app()->runningInConsole() || PHP_SAPI === 'cli-server') {
             return;
         }
         StaticCacheHtaccess::ensure();
