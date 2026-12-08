@@ -73,6 +73,72 @@ function pc_h(string $s): string
     return htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 }
 
+/** Невдалі спроби ключа: після PC_MAX_FAILS за PC_FAIL_WINDOW секунд IP блокується на PC_BLOCK_SECONDS. */
+const PC_MAX_FAILS = 5;
+const PC_FAIL_WINDOW = 900;
+const PC_BLOCK_SECONDS = 900;
+
+function pc_attempts_file(): string
+{
+    return PC_BASE . '/storage/framework/update-attempts.json';
+}
+
+/** @return array<string, array{fails: int, first: int, until?: int}> */
+function pc_attempts_read(): array
+{
+    $data = json_decode((string) @file_get_contents(pc_attempts_file()), true);
+    return is_array($data) ? $data : [];
+}
+
+function pc_attempts_write(array $all): void
+{
+    $now = time();
+    foreach ($all as $ip => $rec) {
+        // старі записи прибираємо, щоб файл не ріс
+        if (max((int) ($rec['until'] ?? 0), (int) ($rec['first'] ?? 0) + PC_FAIL_WINDOW) < $now) {
+            unset($all[$ip]);
+        }
+    }
+    @file_put_contents(pc_attempts_file(), json_encode($all), LOCK_EX);
+}
+
+function pc_client_ip(): string
+{
+    return (string) ($_SERVER['REMOTE_ADDR'] ?? '?');
+}
+
+/** Скільки секунд ще діє блокування для цієї IP (0 — не заблоковано). */
+function pc_blocked_for(): int
+{
+    $rec = pc_attempts_read()[pc_client_ip()] ?? null;
+    return $rec ? max(0, (int) ($rec['until'] ?? 0) - time()) : 0;
+}
+
+function pc_attempt_failed(): void
+{
+    $all = pc_attempts_read();
+    $ip = pc_client_ip();
+    $now = time();
+    $rec = $all[$ip] ?? ['fails' => 0, 'first' => $now];
+    if ($now - (int) $rec['first'] > PC_FAIL_WINDOW) {
+        $rec = ['fails' => 0, 'first' => $now];
+    }
+    $rec['fails'] = (int) $rec['fails'] + 1;
+    if ($rec['fails'] >= PC_MAX_FAILS) {
+        $rec['until'] = $now + PC_BLOCK_SECONDS;
+        pc_log('Заблоковано IP ' . $ip . ' на ' . (PC_BLOCK_SECONDS / 60) . ' хв після ' . $rec['fails'] . ' невірних ключів');
+    }
+    $all[$ip] = $rec;
+    pc_attempts_write($all);
+}
+
+function pc_attempt_ok(): void
+{
+    $all = pc_attempts_read();
+    unset($all[pc_client_ip()]);
+    pc_attempts_write($all);
+}
+
 function pc_is_protected(string $rel): bool
 {
     if (in_array($rel, PC_PROTECTED_EXACT, true)) {
@@ -536,13 +602,19 @@ if ($tooBig) {
 } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $given = (string) ($_POST['key'] ?? '');
     $action = (string) ($_POST['action'] ?? '');
-    if (!$enabled || !hash_equals($key, $given)) {
+    $blocked = pc_blocked_for();
+    if ($blocked > 0) {
+        http_response_code(429);
+        $result = ['ok' => false, 'title' => 'Забагато невірних спроб. Спробуй через ' . (int) ceil($blocked / 60) . ' хв.'];
+    } elseif (!$enabled || !hash_equals($key, $given)) {
+        pc_attempt_failed();
         usleep(random_int(400000, 900000));
         http_response_code(403);
         $result = ['ok' => false, 'title' => 'Невірний ключ або UPDATE_KEY не задано в .env'];
     } elseif (!$phpOk) {
         $result = ['ok' => false, 'title' => 'Потрібен PHP ' . PC_MIN_PHP . '+ (cPanel → Select PHP Version)'];
     } else {
+        pc_attempt_ok();
         $lock = @fopen(PC_BASE . '/storage/framework/update.lock', 'c');
         if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
             $result = ['ok' => false, 'title' => 'Оновлення вже йде в іншій вкладці'];
@@ -611,6 +683,11 @@ if ($tooBig) {
 
 header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex');
+header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+header('X-Frame-Options: DENY');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: same-origin');
+header_remove('X-Powered-By');
 ?><!doctype html>
 <html lang="uk">
 <head>
