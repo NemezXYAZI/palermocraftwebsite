@@ -42,7 +42,7 @@ class HardeningTest extends TestCase
         $response = $this->get('/');
 
         $response->assertOk()
-            ->assertHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+            ->assertHeader('Strict-Transport-Security', 'max-age=31536000')
             ->assertHeader('X-Frame-Options', 'SAMEORIGIN')
             ->assertHeader('X-Content-Type-Options', 'nosniff')
             ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin')

@@ -20,7 +20,7 @@ use Symfony\Component\HttpFoundation\Response;
 class SecurityHeaders
 {
     public const HEADERS = [
-        'Strict-Transport-Security' => 'max-age=31536000; includeSubDomains',
+        'Strict-Transport-Security' => 'max-age=31536000',
         'X-Frame-Options' => 'SAMEORIGIN',
         'X-Content-Type-Options' => 'nosniff',
         'Referrer-Policy' => 'strict-origin-when-cross-origin',
