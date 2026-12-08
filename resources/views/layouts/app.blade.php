@@ -39,6 +39,25 @@
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta name="twitter:card" content="summary_large_image">
+    @if (request()->routeIs('home'))
+        @php
+            // Schema.org для Google: назва, логотип і соцмережі проєкту (лише на головній)
+            $home = url('/');
+            $sameAs = array_values(array_filter(
+                [config('palermo.community.telegram'), config('palermo.community.discord')],
+                fn ($link) => is_string($link) && str_starts_with($link, 'https://'),
+            ));
+            $organization = ['@type' => 'Organization', '@id' => $home.'#org', 'name' => 'PALERMOCRAFT', 'url' => $home, 'logo' => asset('apple-touch-icon.png')];
+            if ($sameAs !== []) {
+                $organization['sameAs'] = $sameAs;
+            }
+            $schema = ['@context' => 'https://schema.org', '@graph' => [
+                $organization,
+                ['@type' => 'WebSite', '@id' => $home.'#site', 'name' => 'PALERMOCRAFT', 'url' => $home, 'inLanguage' => $locale, 'publisher' => ['@id' => $home.'#org']],
+            ]];
+        @endphp
+        <script type="application/ld+json">{!! json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) !!}</script>
+    @endif
 
     <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
     <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="32x32">
